@@ -52,7 +52,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsConnecting(true);
 
     try {
-      const response = await fetch("http://localhost:3001/api/auth/connect", {
+      const response = await fetch("http://localhost:3003/api/auth/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -126,7 +126,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
 
   const handleNetSuiteDisconnect = async () => {
     try {
-      await fetch("http://localhost:3001/api/auth/disconnect", {
+      await fetch("http://localhost:3003/api/auth/disconnect", {
         method: "POST",
         credentials: "include",
       });
@@ -162,7 +162,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsFetchingModels(true);
 
     try {
-      const response = await fetch("http://localhost:3001/api/provider/models", {
+      const response = await fetch("http://localhost:3003/api/provider/models", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -211,7 +211,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsConfiguringAI(true);
 
     try {
-      const response = await fetch("http://localhost:3001/api/provider/configure", {
+      const response = await fetch("http://localhost:3003/api/provider/configure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -381,7 +381,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
                   <p className="font-medium mb-1">Setup Instructions:</p>
                   <ol className="list-decimal list-inside space-y-1 text-xs">
                     <li>Create an OAuth 2.0 integration in NetSuite (Public Client with PKCE)</li>
-                    <li>Add http://localhost:3001/api/auth/callback as redirect URI</li>
+                    <li>Add http://localhost:3003/api/auth/callback as redirect URI</li>
                     <li>Select "NetSuite AI Connector Service" scope</li>
                     <li>Enter your Account ID and Client ID above</li>
                   </ol>

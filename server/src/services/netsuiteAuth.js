@@ -41,7 +41,7 @@ class NetSuiteAuthService {
         const params = new URLSearchParams({
             response_type: 'code',
             client_id: config.clientId,
-            redirect_uri: config.redirectUri || 'http://localhost:3001/api/auth/callback',
+            redirect_uri: config.redirectUri || 'http://localhost:3003/api/auth/callback',
             scope: config.scope || 'mcp',
             state: sessionId,
             code_challenge: pkce.code_challenge,
@@ -77,7 +77,7 @@ class NetSuiteAuthService {
             const params = {
                 grant_type: 'authorization_code',
                 code: code,
-                redirect_uri: config.redirectUri || 'http://localhost:3001/api/auth/callback',
+                redirect_uri: config.redirectUri || 'http://localhost:3003/api/auth/callback',
                 client_id: config.clientId,
                 code_verifier: verifier
             };

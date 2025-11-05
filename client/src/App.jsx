@@ -71,7 +71,7 @@ const OpenSuiteMCP = () => {
     setTimeout(() => inputRef.current?.focus(), 100);
 
     try {
-      const response = await fetch("http://localhost:3001/api/chat/message", {
+      const response = await fetch("http://localhost:3003/api/chat/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -194,7 +194,7 @@ const OpenSuiteMCP = () => {
       const finalMessages = [...messages, userMessage, assistantMessage];
       setMessages(finalMessages);
 
-      await fetch("http://localhost:3001/api/chat/history", {
+      await fetch("http://localhost:3003/api/chat/history", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -225,7 +225,7 @@ const OpenSuiteMCP = () => {
   useEffect(() => {
     const loadConversationHistory = async () => {
       try {
-        const response = await fetch("http://localhost:3001/api/chat/history", {
+        const response = await fetch("http://localhost:3003/api/chat/history", {
           credentials: "include",
         });
         if (response.ok) {
@@ -282,10 +282,10 @@ const OpenSuiteMCP = () => {
     try {
       // Check both NetSuite auth and AI provider status
       const [authResponse, providerResponse] = await Promise.all([
-        fetch("http://localhost:3001/api/auth/status", {
+        fetch("http://localhost:3003/api/auth/status", {
           credentials: "include",
         }),
-        fetch("http://localhost:3001/api/provider/status", {
+        fetch("http://localhost:3003/api/provider/status", {
           credentials: "include",
         }),
       ]);
@@ -343,7 +343,7 @@ const OpenSuiteMCP = () => {
 
   const loadAvailableTools = async () => {
     try {
-      const response = await fetch("http://localhost:3001/api/mcp/tools", {
+      const response = await fetch("http://localhost:3003/api/mcp/tools", {
         credentials: "include",
       });
       const data = await response.json();
@@ -366,7 +366,7 @@ const OpenSuiteMCP = () => {
     }
 
     try {
-      const response = await fetch("http://localhost:3001/api/chat/clear", {
+      const response = await fetch("http://localhost:3003/api/chat/clear", {
         method: "POST",
         credentials: "include",
       });
