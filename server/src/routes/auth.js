@@ -21,7 +21,7 @@ router.post('/connect', (req, res) => {
             accountId,
             clientId,
             scope: scope || 'mcp',
-            redirectUri: `${process.env.API_URL || 'http://localhost:3003'}/api/auth/callback`
+            redirectUri: `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`
         };
 
         const authUrl = netsuiteAuth.getAuthorizationUrl(sessionId, config, req.session);
