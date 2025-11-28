@@ -54,7 +54,7 @@ app.use('/api/provider', providerRoutes);
 // Error handling
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 3003;
+const PORT = process.env.PORT || 10000;
 httpServer.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });
