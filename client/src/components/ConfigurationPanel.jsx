@@ -381,7 +381,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
                   <p className="font-medium mb-1">Setup Instructions:</p>
                   <ol className="list-decimal list-inside space-y-1 text-xs">
                     <li>Create an OAuth 2.0 integration in NetSuite (Public Client with PKCE)</li>
-                    <li>Add http://localhost:3003/api/auth/callback as redirect URI</li>
+                    <li>Add https://ai-connector-server.onrender.com/api/auth/callback as redirect URI</li>
                     <li>Select "NetSuite AI Connector Service" scope</li>
                     <li>Enter your Account ID and Client ID above</li>
                   </ol>
