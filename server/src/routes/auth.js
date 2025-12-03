@@ -45,10 +45,12 @@ router.post('/connect', (req, res) => {
 
 
 // OAuth callback
+// OAuth callback
 router.get('/callback', async (req, res) => {
   try {
     const { code, state, error } = req.query;
 
+    // 1️⃣ Handle OAuth error from NetSuite
     if (error) {
       console.error('OAuth error from NetSuite:', error);
       return res.send(`
@@ -62,6 +64,7 @@ router.get('/callback', async (req, res) => {
       `);
     }
 
+    // 2️⃣ Validate code and state
     if (!code || !state) {
       return res.send(`
         <html><body>
@@ -74,22 +77,26 @@ router.get('/callback', async (req, res) => {
       `);
     }
 
-    // 1️⃣ Decode state to get PKCE verifier
-    const stateObj = JSON.parse(Buffer.from(state, 'base64').toString('utf8'));
-    const codeVerifier = stateObj.pkce;
-    if (!codeVerifier) throw new Error('PKCE verifier missing in state');
+    // 3️⃣ Verify state matches session ID
+    if (state !== req.session.id) {
+      throw new Error("Invalid OAuth state — session mismatch");
+    }
 
-    // 2️⃣ Exchange code for tokens
-    const tokens = await netsuiteAuth.exchangeCodeForTokens(code, codeVerifier);
+    // 4️⃣ Get PKCE verifier from session
+    const codeVerifier = req.session.pkce?.verifier;
+    if (!codeVerifier) throw new Error("PKCE verifier missing in session");
 
-    // 3️⃣ Store tokens in session (optional, ephemeral)
+    // 5️⃣ Exchange code for tokens
+    const tokens = await netsuiteAuth.exchangeCodeForTokens(code, req.session);
+
+    // 6️⃣ Store tokens in session
     req.session.netsuiteTokens = {
       ...tokens,
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
     };
     req.session.isAuthenticated = true;
 
-    // 4️⃣ Optional: refresh callback and MCP init
+    // 7️⃣ Optional: refresh callback and MCP initialization
     const refreshTokenCallback = async () => {
       const newTokens = await netsuiteAuth.refreshAccessToken(tokens.refresh_token, {
         accountId: tokens.accountId,
@@ -110,7 +117,7 @@ router.get('/callback', async (req, res) => {
       expiresAt: req.session.netsuiteTokens.expiresAt
     }, refreshTokenCallback);
 
-    // 5️⃣ Notify frontend and close popup
+    // 8️⃣ Notify frontend and close popup
     res.send(`
       <html><body>
         <script>
@@ -134,6 +141,7 @@ router.get('/callback', async (req, res) => {
     `);
   }
 });
+
 
 
 // Refresh token
