@@ -52,7 +52,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsConnecting(true);
 
     try {
-      const response = await fetch("https://ai-connector-olyk.onrender.com/api/auth/connect", {
+      const response = await fetch("https://ai-connector-server.onrender.com.com/api/auth/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
