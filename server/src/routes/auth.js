@@ -17,8 +17,8 @@ router.post('/connect', (req, res) => {
       return res.status(400).json({ error: 'Account ID and Client ID are required' });
     }
 
-    // 1️⃣ Generate PKCE
-    const pkceData = netsuiteAuth.generatePKCE();
+    // 1️⃣ Generate PKCE verifier & challenge
+    const pkceData = netsuiteAuth.generatePKCE(); // { code_verifier, code_challenge }
 
     // 2️⃣ Generate a random sessionKey for temporary storage
     const sessionKey = crypto.randomBytes(12).toString('hex');
@@ -28,23 +28,26 @@ router.post('/connect', (req, res) => {
       pkce: pkceData.code_verifier,
       accountId,
       clientId,
-      scope: scope || 'mcp'
+      scope: scope || 'mcp',
+      redirectUri: `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`
     });
 
-    // 4️⃣ Encode sessionKey in state (Base64)
+    // 4️⃣ Encode sessionKey in state (Base64 JSON)
     const state = Buffer.from(JSON.stringify({ sessionKey })).toString('base64');
 
     // 5️⃣ Build auth URL
-    const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
-    const authUrl = netsuiteAuth.getAuthorizationUrl(null, {
-      accountId,
-      clientId,
-      scope: scope || 'mcp',
-      redirectUri,
-      codeChallenge: pkceData.code_challenge,
-      state
-    });
+    const authUrl = `https://${accountId}.app.netsuite.com/app/login/oauth2/authorize.nl?` +
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: oauthSessions.get(sessionKey).redirectUri,
+        scope: scope || 'mcp',
+        state,
+        code_challenge: pkceData.code_challenge,
+        code_challenge_method: 'S256'
+      }).toString();
 
+    console.log('Generated auth URL with PKCE challenge stored in temporary store');
     res.json({ authUrl });
 
   } catch (error) {
@@ -52,6 +55,7 @@ router.post('/connect', (req, res) => {
     res.status(500).json({ error: 'Failed to initiate OAuth flow' });
   }
 });
+
 
 
 
