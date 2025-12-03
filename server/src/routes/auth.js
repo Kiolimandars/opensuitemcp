@@ -5,158 +5,135 @@ import mcpService from '../services/mcpService.js';
 const router = express.Router();
 
 // Initiate OAuth flow
+import crypto from 'crypto';
+
 router.post('/connect', (req, res) => {
-    try {
-        const { accountId, clientId, scope } = req.body;
-        const sessionId = req.session.id;
+  try {
+    const { accountId, clientId, scope } = req.body;
 
-        if (!accountId || !clientId) {
-            return res.status(400).json({
-                error: 'Account ID and Client ID are required'
-            });
-        }
-
-        // Using PKCE (Proof Key for Code Exchange) - no client secret needed
-        const config = {
-            accountId,
-            clientId,
-            scope: scope || 'mcp',
-            redirectUri: `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`
-        };
-
-        const authUrl = netsuiteAuth.getAuthorizationUrl(sessionId, config, req.session);
-
-        res.json({ authUrl });
-    } catch (error) {
-        console.error('Auth initiation error:', error);
-        res.status(500).json({ error: 'Failed to initiate OAuth flow' });
+    if (!accountId || !clientId) {
+      return res.status(400).json({ error: 'Account ID and Client ID are required' });
     }
+
+    // 1️⃣ Generate PKCE verifier and challenge
+    const codeVerifier = crypto.randomBytes(32).toString('hex');
+    const codeChallenge = netsuiteAuth.generateCodeChallenge(codeVerifier);
+
+    // 2️⃣ Encode verifier in state (Base64 JSON)
+    const stateObj = { pkce: codeVerifier, ts: Date.now() };
+    const state = Buffer.from(JSON.stringify(stateObj)).toString('base64');
+
+    // 3️⃣ Build NetSuite auth URL
+    const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
+    const authUrl = netsuiteAuth.getAuthorizationUrl(null, {
+      accountId,
+      clientId,
+      scope: scope || 'mcp',
+      redirectUri,
+      codeChallenge,
+      state
+    });
+
+    res.json({ authUrl });
+
+  } catch (error) {
+    console.error('Auth initiation error:', error);
+    res.status(500).json({ error: 'Failed to initiate OAuth flow' });
+  }
 });
+
 
 // OAuth callback
 router.get('/callback', async (req, res) => {
-    try {
-        const { code, state: sessionId, error } = req.query;
+  try {
+    const { code, state, error } = req.query;
 
-        console.log('OAuth callback received:', {
-            hasCode: !!code,
-            hasSessionId: !!sessionId,
-            error: error || 'none'
-        });
-
-        if (error) {
-            console.error('OAuth error from NetSuite:', error);
-            // Send HTML that closes popup and notifies parent window
-            return res.send(`
-                <html>
-                    <body>
-                        <script>
-                            window.opener.postMessage({ type: 'oauth_error', error: '${error}' }, '*');
-                            window.close();
-                        </script>
-                        <p>Authorization failed. You can close this window.</p>
-                    </body>
-                </html>
-            `);
-        }
-
-        if (!code || !sessionId) {
-            console.error('Missing code or sessionId in callback');
-            return res.send(`
-                <html>
-                    <body>
-                        <script>
-                            window.opener.postMessage({ type: 'oauth_error', error: 'missing_code' }, '*');
-                            window.close();
-                        </script>
-                        <p>Authorization failed. You can close this window.</p>
-                    </body>
-                </html>
-            `);
-        }
-
-        console.log('Exchanging authorization code for tokens...');
-        console.log('Using session ID:', sessionId);
-
-        // Exchange code for tokens (pass the express session object)
-        const tokens = await netsuiteAuth.exchangeCodeForTokens(code, req.session);
-
-        console.log('Token exchange successful, storing in session');
-
-        // Calculate expiration time
-        const expiresAt = new Date(Date.now() + (tokens.expires_in * 1000)).toISOString();
-
-        // Store tokens in session including clientId for refresh
-        req.session.netsuiteTokens = {
-            ...tokens,
-            expiresAt,
-            clientId: req.session.pkce?.config?.clientId // Store clientId for token refresh
-        };
-        req.session.isAuthenticated = true;
-
-        // Create refresh token callback
-        const refreshTokenCallback = async () => {
-            console.log('Refreshing NetSuite token...');
-            const newTokens = await netsuiteAuth.refreshAccessToken(
-                req.session.netsuiteTokens.refresh_token,
-                {
-                    accountId: tokens.accountId,
-                    clientId: req.session.netsuiteTokens.clientId // Need clientId for public client refresh
-                }
-            );
-
-            // Update session with new tokens
-            const newExpiresAt = new Date(Date.now() + (newTokens.expires_in * 1000)).toISOString();
-            req.session.netsuiteTokens = {
-                ...req.session.netsuiteTokens,
-                ...newTokens,
-                expiresAt: newExpiresAt
-            };
-
-            return {
-                ...newTokens,
-                expiresAt: newExpiresAt
-            };
-        };
-
-        // Initialize MCP connection with the new tokens
-        console.log('Initializing MCP connection...');
-        await mcpService.initializeMCPConnection(req.session.id, {
-            accountId: tokens.accountId,
-            accessToken: tokens.access_token,
-            refreshToken: tokens.refresh_token,
-            expiresAt
-        }, refreshTokenCallback);
-
-        console.log('OAuth flow completed successfully');
-
-        // Send HTML that closes popup and notifies parent window
-        res.send(`
-            <html>
-                <body>
-                    <script>
-                        window.opener.postMessage({ type: 'oauth_success' }, '*');
-                        window.close();
-                    </script>
-                    <p>Authorization successful! This window should close automatically.</p>
-                </body>
-            </html>
-        `);
-    } catch (error) {
-        console.error('OAuth callback error:', error);
-        res.send(`
-            <html>
-                <body>
-                    <script>
-                        window.opener.postMessage({ type: 'oauth_error', error: 'auth_failed' }, '*');
-                        window.close();
-                    </script>
-                    <p>Authorization failed. You can close this window.</p>
-                </body>
-            </html>
-        `);
+    if (error) {
+      console.error('OAuth error from NetSuite:', error);
+      return res.send(`
+        <html><body>
+          <script>
+            window.opener.postMessage({ type: 'oauth_error', error: '${error}' }, '*');
+            window.close();
+          </script>
+          <p>Authorization failed. You can close this window.</p>
+        </body></html>
+      `);
     }
+
+    if (!code || !state) {
+      return res.send(`
+        <html><body>
+          <script>
+            window.opener.postMessage({ type: 'oauth_error', error: 'missing_code_or_state' }, '*');
+            window.close();
+          </script>
+          <p>Authorization failed. You can close this window.</p>
+        </body></html>
+      `);
+    }
+
+    // 1️⃣ Decode state to get PKCE verifier
+    const stateObj = JSON.parse(Buffer.from(state, 'base64').toString('utf8'));
+    const codeVerifier = stateObj.pkce;
+    if (!codeVerifier) throw new Error('PKCE verifier missing in state');
+
+    // 2️⃣ Exchange code for tokens
+    const tokens = await netsuiteAuth.exchangeCodeForTokens(code, codeVerifier);
+
+    // 3️⃣ Store tokens in session (optional, ephemeral)
+    req.session.netsuiteTokens = {
+      ...tokens,
+      expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
+    };
+    req.session.isAuthenticated = true;
+
+    // 4️⃣ Optional: refresh callback and MCP init
+    const refreshTokenCallback = async () => {
+      const newTokens = await netsuiteAuth.refreshAccessToken(tokens.refresh_token, {
+        accountId: tokens.accountId,
+        clientId: tokens.clientId
+      });
+      req.session.netsuiteTokens = {
+        ...req.session.netsuiteTokens,
+        ...newTokens,
+        expiresAt: new Date(Date.now() + newTokens.expires_in * 1000).toISOString()
+      };
+      return req.session.netsuiteTokens;
+    };
+
+    await mcpService.initializeMCPConnection(req.session.id, {
+      accountId: tokens.accountId,
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+      expiresAt: req.session.netsuiteTokens.expiresAt
+    }, refreshTokenCallback);
+
+    // 5️⃣ Notify frontend and close popup
+    res.send(`
+      <html><body>
+        <script>
+          window.opener.postMessage({ type: 'oauth_success' }, '*');
+          window.close();
+        </script>
+        <p>Authorization successful! This window should close automatically.</p>
+      </body></html>
+    `);
+
+  } catch (error) {
+    console.error('OAuth callback error:', error);
+    res.send(`
+      <html><body>
+        <script>
+          window.opener.postMessage({ type: 'oauth_error', error: 'auth_failed' }, '*');
+          window.close();
+        </script>
+        <p>Authorization failed. You can close this window.</p>
+      </body></html>
+    `);
+  }
 });
+
 
 // Refresh token
 router.post('/refresh', async (req, res) => {
