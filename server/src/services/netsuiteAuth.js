@@ -43,7 +43,7 @@ class NetSuiteAuthService {
             client_id: config.clientId,
             redirect_uri: config.redirectUri || 'https://ai-connector-server.onrender.com/api/auth/callback',
             scope: config.scope || 'mcp',
-            state: sessionId,
+            state: config.state || sessionId,
             code_challenge: pkce.code_challenge,
             code_challenge_method: pkce.code_challenge_method
         });

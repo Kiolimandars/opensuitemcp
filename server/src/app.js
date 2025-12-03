@@ -23,6 +23,7 @@ const allowedOrigins = [
   'http://localhost:5173',              // Dev
   'https://ai-connector-olyk.onrender.com'
 ].filter(Boolean);
+app.set("trust proxy", 1);
 
 app.use(cors({
   origin: allowedOrigins,
@@ -75,6 +76,8 @@ app.use('/api/provider', providerRoutes);
 
 // Error handler
 app.use(errorHandler);
+
+
 
 // -------------------------
 // Start server
