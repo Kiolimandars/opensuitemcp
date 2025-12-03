@@ -126,7 +126,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
 
   const handleNetSuiteDisconnect = async () => {
     try {
-      await fetch("https://ai-connector-olyk.onrender.com/api/auth/disconnect", {
+      await fetch("https://ai-connector-server.onrender.com/api/auth/disconnect", {
         method: "POST",
         credentials: "include",
       });
@@ -162,7 +162,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsFetchingModels(true);
 
     try {
-      const response = await fetch("https://ai-connector-olyk.onrender.com/api/provider/models", {
+      const response = await fetch("https://ai-connector-server.onrender.com/api/provider/models", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -211,7 +211,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
     setIsConfiguringAI(true);
 
     try {
-      const response = await fetch("https://ai-connector-olyk.onrender.com/api/provider/configure", {
+      const response = await fetch("https://ai-connector-server.onrender.com/api/provider/configure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
