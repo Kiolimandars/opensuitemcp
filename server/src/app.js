@@ -14,48 +14,73 @@ dotenv.config();
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer, {
-    cors: {
-        origin: process.env.CLIENT_URL || 'https://ai-connector-olyk.onrender.com/',
-        methods: ['GET', 'POST'],
-        credentials: true
-    }
-});
+
+// -------------------------
+// FIX 1 ⭐ CORS CONFIGURATION
+// -------------------------
+const allowedOrigins = [
+  process.env.CLIENT_URL,               // Render frontend
+  'http://localhost:5173',              // Dev
+  'https://ai-connector-olyk.onrender.com'
+].filter(Boolean);
 
 app.use(cors({
-    origin: process.env.CLIENT_URL || 'https://ai-connector-olyk.onrender.com/',
-    credentials: true
+  origin: allowedOrigins,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
 }));
-app.use(express.json());
+
+// -------------------------
+// FIX 2 ⭐ ORDER MUST BE EXACT: CORS BEFORE SESSION
+// -------------------------
 app.use(sessionMiddleware);
 
-// Socket.io connection handling
-io.on('connection', (socket) => {
-    console.log('Client connected:', socket.id);
+// JSON parser
+app.use(express.json());
 
-    socket.on('join_session', (sessionId) => {
-        socket.join(sessionId);
-    });
-
-    socket.on('disconnect', () => {
-        console.log('Client disconnected:', socket.id);
-    });
+// -------------------------
+// Socket.io config
+// -------------------------
+const io = new Server(httpServer, {
+  cors: {
+    origin: allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'POST'],
+  },
 });
 
-// Make io accessible to routes
+io.on('connection', (socket) => {
+  console.log('Client connected:', socket.id);
+
+  socket.on('join_session', (sessionId) => {
+    socket.join(sessionId);
+  });
+
+  socket.on('disconnect', () => {
+    console.log('Client disconnected:', socket.id);
+  });
+});
+
+// Make io available to routes
 app.set('io', io);
 
+// -------------------------
 // Routes
+// -------------------------
 app.use('/api/auth', authRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/mcp', mcpRoutes);
 app.use('/api/provider', providerRoutes);
 
-// Error handling
+// Error handler
 app.use(errorHandler);
 
+// -------------------------
+// Start server
+// -------------------------
 const PORT = process.env.PORT || 10000;
-httpServer.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
 
+httpServer.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
