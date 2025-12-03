@@ -73,7 +73,7 @@ const ConfigurationPanel = ({ netsuiteAuth, aiProvider, setAiProvider, onAuthCha
         // Listen for messages from the popup
         const handleMessage = (event) => {
           // Verify origin for security
-          if (event.origin !== window.location.origin && !event.origin.includes("localhost")) {
+          if (event.origin !== window.location.origin && !event.origin.includes("onrender")) {
             return;
           }
 
