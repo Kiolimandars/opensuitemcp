@@ -10,37 +10,45 @@ import crypto from 'crypto';
 router.post('/connect', (req, res) => {
   try {
     const { accountId, clientId, scope } = req.body;
-
     if (!accountId || !clientId) {
       return res.status(400).json({ error: 'Account ID and Client ID are required' });
     }
 
-    // Build redirect URI
-    const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
+    // 1️⃣ Generate PKCE
+    const pkce = netsuiteAuth.generatePKCE();
 
-    // Build config object to pass to NetSuiteAuthService
-    const config = {
+    // 2️⃣ Generate random state
+    const state = crypto.randomBytes(16).toString('hex');
+
+    // 3️⃣ Store PKCE + state in session
+    req.session.pkce = {
+      verifier: pkce.code_verifier,
+      code_challenge: pkce.code_challenge,
+      state,
       accountId,
       clientId,
       scope: scope || 'mcp',
-      redirectUri
+      timestamp: Date.now()
     };
 
-    // Generate the authorization URL
-    // ⚠️ PKCE verifier stored automatically in req.session.pkce by getAuthorizationUrl
-    const authUrl = netsuiteAuth.getAuthorizationUrl(
-      req.session.id,   // state value
-      config,
-      req.session       // where PKCE is stored
-    );
+    // 4️⃣ Build NetSuite auth URL
+    const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
+    const authUrl = netsuiteAuth.getAuthorizationUrl(null, {
+      accountId,
+      clientId,
+      scope: scope || 'mcp',
+      redirectUri,
+      codeChallenge: pkce.code_challenge,
+      state
+    }, req.session);
 
-    return res.json({ authUrl });
-
+    res.json({ authUrl });
   } catch (error) {
-    console.error("Auth initiation error:", error);
-    return res.status(500).json({ error: "Failed to initiate OAuth flow" });
+    console.error('Auth initiation error:', error);
+    res.status(500).json({ error: 'Failed to initiate OAuth flow' });
   }
 });
+
 
 
 
@@ -78,9 +86,10 @@ router.get('/callback', async (req, res) => {
     }
 
     // 3️⃣ Verify state matches session ID
-    if (state !== req.session.id) {
+    if (!req.session.pkce || state !== req.session.pkce.state) {
       throw new Error("Invalid OAuth state — session mismatch");
     }
+
 
     // 4️⃣ Get PKCE verifier from session
     const codeVerifier = req.session.pkce?.verifier;
