@@ -15,32 +15,33 @@ router.post('/connect', (req, res) => {
       return res.status(400).json({ error: 'Account ID and Client ID are required' });
     }
 
-    // 1️⃣ Generate PKCE verifier and challenge
-    const codeVerifier = crypto.randomBytes(32).toString('hex');
-    const codeChallenge = netsuiteAuth.generateCodeChallenge(codeVerifier);
-
-    // 2️⃣ Encode verifier in state (Base64 JSON)
-    const stateObj = { pkce: codeVerifier, ts: Date.now() };
-    const state = Buffer.from(JSON.stringify(stateObj)).toString('base64');
-
-    // 3️⃣ Build NetSuite auth URL
+    // Build redirect URI
     const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
-    const authUrl = netsuiteAuth.getAuthorizationUrl(null, {
+
+    // Build config object to pass to NetSuiteAuthService
+    const config = {
       accountId,
       clientId,
       scope: scope || 'mcp',
-      redirectUri,
-      codeChallenge,
-      state
-    });
+      redirectUri
+    };
 
-    res.json({ authUrl });
+    // Generate the authorization URL
+    // ⚠️ PKCE verifier stored automatically in req.session.pkce by getAuthorizationUrl
+    const authUrl = netsuiteAuth.getAuthorizationUrl(
+      req.session.id,   // state value
+      config,
+      req.session       // where PKCE is stored
+    );
+
+    return res.json({ authUrl });
 
   } catch (error) {
-    console.error('Auth initiation error:', error);
-    res.status(500).json({ error: 'Failed to initiate OAuth flow' });
+    console.error("Auth initiation error:", error);
+    return res.status(500).json({ error: "Failed to initiate OAuth flow" });
   }
 });
+
 
 
 // OAuth callback
