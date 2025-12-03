@@ -144,11 +144,18 @@ class NetSuiteAuthService {
             console.log('Refreshing token for account:', config.accountId);
 
             // For Public Client: No Authorization header, all params in body
-            const response = await axios.post(tokenUrl, new URLSearchParams(params), {
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded'
+            const response = await axios.post(
+                tokenUrl,
+                new URLSearchParams(params),
+                {
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Accept': 'application/json'
+                    },
+                    decompress: true // optional but recommended
                 }
-            });
+            );
+
 
             return {
                 access_token: response.data.access_token,
