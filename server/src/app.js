@@ -30,14 +30,14 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
+// JSON parser
+app.use(express.json());
 
 // -------------------------
 // FIX 2 ⭐ ORDER MUST BE EXACT: CORS BEFORE SESSION
 // -------------------------
 app.use(sessionMiddleware);
 
-// JSON parser
-app.use(express.json());
 
 // -------------------------
 // Socket.io config
