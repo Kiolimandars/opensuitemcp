@@ -118,7 +118,7 @@ class NetSuiteAuthService {
             console.error('Token exchange error details:');
             console.error('Status:', error.response?.status);
             console.error('Headers:', error.response?.headers);
-            console.error('Data:', error.response?.data || error.message);
+            console.error('Raw response data:', error.response?.data?.toString() || error.message);
             throw new Error(`Failed to exchange authorization code for tokens: ${error.response?.status || error.message}`);
         }
     }
@@ -150,11 +150,13 @@ class NetSuiteAuthService {
                 {
                     headers: {
                         'Content-Type': 'application/x-www-form-urlencoded',
-                        'Accept': 'application/json'
+                        'Accept': 'application/json',
+                        'Accept-Encoding': 'gzip, deflate, br'
                     },
-                    decompress: true // optional but recommended
+                    decompress: true
                 }
             );
+
 
 
             return {
