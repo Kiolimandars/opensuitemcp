@@ -32,7 +32,7 @@ class NetSuiteAuthService {
         const pkce = this.generatePKCE();
 
         // Store PKCE verifier in express session (persists across server restarts)
-        expressSession.pkce = {
+        expressSession[pkce] = {
             verifier: pkce.code_verifier,
             config,
             timestamp: new Date().toISOString()
