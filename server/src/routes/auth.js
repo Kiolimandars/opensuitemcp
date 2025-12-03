@@ -186,7 +186,11 @@ router.post('/refresh', async (req, res) => {
 
 // Check authentication status
 router.get('/status', async (req, res) => {
+    console.log('🔍 /status called - Session ID:', req.session.id);
+
     const hasTokens = !!req.session.netsuiteTokens;
+    console.log('🔹 hasTokens:', hasTokens);
+
     const userId = req.session.id;
 
     // Check if token is expired or about to expire (within 5 minutes)
@@ -194,6 +198,8 @@ router.get('/status', async (req, res) => {
         const expiresAt = new Date(req.session.netsuiteTokens.expiresAt).getTime();
         const now = Date.now();
         const fiveMinutes = 5 * 60 * 1000;
+        console.log(`🔹 Token expires at: ${req.session.netsuiteTokens.expiresAt} (${expiresAt})`);
+        console.log(`🔹 Current time: ${new Date(now).toISOString()} (${now})`);
 
         if (expiresAt - now < fiveMinutes) {
             console.log('⚠️ Access token expired or expiring soon - refreshing...');
@@ -214,9 +220,13 @@ router.get('/status', async (req, res) => {
                 };
 
                 console.log('✅ Access token refreshed successfully');
+                console.log('🔹 New tokens stored in session:', { 
+                    access_token: '[REDACTED]', 
+                    refresh_token: '[REDACTED]',
+                    expiresAt: newExpiresAt 
+                });
             } catch (error) {
                 console.error('❌ Failed to refresh token:', error.message);
-                // Token refresh failed - clear session
                 req.session.netsuiteTokens = null;
                 req.session.isAuthenticated = false;
                 return res.json({
@@ -225,21 +235,24 @@ router.get('/status', async (req, res) => {
                     error: 'Session expired. Please reconnect to NetSuite.'
                 });
             }
+        } else {
+            console.log('✅ Token still valid, no refresh needed');
         }
+    } else {
+        console.log('⚠️ No tokens found or missing expiresAt');
     }
 
-    // Check if MCP connection is actually active and healthy
+    // Check MCP connection
     let mcpConnected = mcpService.hasActiveConnection(userId);
+    console.log('🔹 Initial MCP connection status:', mcpConnected);
 
-    // If we have tokens but MCP is not connected, try to restore it (e.g., after server restart)
+    // Attempt to restore MCP if tokens exist but connection is down
     if (hasTokens && !mcpConnected && req.session.netsuiteTokens) {
-        console.log('⚠️ Tokens exist but MCP not connected - attempting to restore connection...');
-
+        console.log('⚠️ Tokens exist but MCP not connected - attempting restore...');
         try {
-            // Create refresh token callback
             const netsuiteAuth = (await import('../services/netsuiteAuth.js')).default;
             const refreshTokenCallback = async () => {
-                console.log('Refreshing NetSuite token...');
+                console.log('🔄 Refreshing NetSuite token for MCP restore...');
                 const newTokens = await netsuiteAuth.refreshAccessToken(
                     req.session.netsuiteTokens.refresh_token,
                     {
@@ -247,22 +260,16 @@ router.get('/status', async (req, res) => {
                         clientId: req.session.netsuiteTokens.clientId
                     }
                 );
-
-                // Update session with new tokens
                 const newExpiresAt = new Date(Date.now() + (newTokens.expires_in * 1000)).toISOString();
                 req.session.netsuiteTokens = {
                     ...req.session.netsuiteTokens,
                     ...newTokens,
                     expiresAt: newExpiresAt
                 };
-
-                return {
-                    ...newTokens,
-                    expiresAt: newExpiresAt
-                };
+                console.log('🔹 Tokens updated in session during MCP restore');
+                return { ...newTokens, expiresAt: newExpiresAt };
             };
 
-            // Try to reconnect MCP
             await mcpService.initializeMCPConnection(userId, {
                 accountId: req.session.netsuiteTokens.accountId,
                 accessToken: req.session.netsuiteTokens.access_token,
@@ -271,33 +278,31 @@ router.get('/status', async (req, res) => {
             }, refreshTokenCallback);
 
             mcpConnected = true;
-            console.log('✅ MCP connection restored from session');
+            console.log('✅ MCP connection restored successfully');
         } catch (error) {
-            console.error('Failed to restore MCP connection:', error.message);
+            console.error('❌ Failed to restore MCP connection:', error.message);
             mcpConnected = false;
         }
     }
 
-    // Only truly authenticated if we have tokens AND MCP is connected
     const isAuthenticated = hasTokens && mcpConnected;
+    console.log('🔹 Final status - isAuthenticated:', isAuthenticated, 
+                '| hasTokens:', hasTokens, 
+                '| mcpConnected:', mcpConnected);
 
-    console.log('Auth status check - Session ID:', userId);
-    console.log('Has tokens:', hasTokens);
-    console.log('MCP connected:', mcpConnected);
-    console.log('Is authenticated:', isAuthenticated);
-
-    // If we have tokens but MCP is not connected, mark as connection error
     const connectionError = hasTokens && !mcpConnected;
+    console.log('🔹 connectionError flag:', connectionError);
 
     res.json({
         isAuthenticated,
         hasTokens,
         mcpConnected,
-        connectionError, // Indicates tokens exist but connection failed
+        connectionError,
         accountId: req.session.netsuiteTokens?.accountId,
         checkedAt: new Date().toISOString()
     });
 });
+
 
 // Disconnect
 router.post('/disconnect', async (req, res) => {
