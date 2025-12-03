@@ -16,10 +16,10 @@ export const sessionMiddleware = session({
     name: 'netsuite.sid', // Custom session cookie name
     rolling: true, // Reset expiration on every response
     cookie: {
-        secure: process.env.NODE_ENV === 'production',
+        secure: true,
         httpOnly: true,
         maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-        sameSite: 'lax' // Allow cookie to be sent on redirects
+        sameSite: 'none' // Allow cookie to be sent on redirects
     }
 });
 
