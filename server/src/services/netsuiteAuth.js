@@ -55,73 +55,55 @@ class NetSuiteAuthService {
         return authUrl;
     }
 
-    // Exchange authorization code for tokens
-    async exchangeCodeForTokens(code, expressSession) {
-        const pkceData = expressSession.pkce;
-
-        if (!pkceData) {
-            console.error('PKCE challenge not found in session');
-            console.error('Session data:', JSON.stringify(expressSession, null, 2));
-            throw new Error('Invalid session or PKCE challenge not found. Please try connecting again.');
-        }
-
-        const { verifier, config } = pkceData;
-        console.log('Found PKCE challenge in session, proceeding with token exchange');
-
-        try {
-            // NetSuite token endpoint - use suitetalk.api domain for OAuth token exchange
-            const tokenUrl = `https://${config.accountId}.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token`;
-
-            // For Public Client with PKCE: include client_id and PKCE params in body
-            // Per Oracle docs: https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_158081952044.html
-            const params = {
-                grant_type: 'authorization_code',
-                code: code,
-                redirect_uri: config.redirectUri || 'https://ai-connector-server.onrender.com/api/auth/callback',
-                client_id: config.clientId,
-                code_verifier: verifier
-            };
-
-            // Only add client_secret if it exists (for confidential clients)
-            if (config.clientSecret) {
-                params.client_secret = config.clientSecret;
-            }
-
-            console.log('Token exchange URL:', tokenUrl);
-            console.log('Token exchange params:', {
-                grant_type: params.grant_type,
-                redirect_uri: params.redirect_uri,
-                client_id: params.client_id,
-                code: '[REDACTED]',
-                code_verifier: '[REDACTED]'
-            });
-
-            // For Public Client: No Authorization header, all params in body
-            const response = await axios.post(tokenUrl, new URLSearchParams(params), {
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded'
-                }
-            });
-
-            // Clean up PKCE data from session
-            delete expressSession.pkce;
-            console.log('PKCE challenge cleaned up from session');
-
-            return {
-                access_token: response.data.access_token,
-                refresh_token: response.data.refresh_token,
-                expires_in: response.data.expires_in,
-                token_type: response.data.token_type,
-                accountId: config.accountId
-            };
-        } catch (error) {
-            console.error('Token exchange error details:');
-            console.error('Status:', error.response?.status);
-            console.error('Headers:', error.response?.headers);
-            console.error('Raw response data:', error.response?.data?.toString() || error.message);
-            throw new Error(`Failed to exchange authorization code for tokens: ${error.response?.status || error.message}`);
-        }
+// netsuiteAuth.js
+async exchangeCodeForTokens(code, pkceVerifier, pkceData) {
+    if (!pkceVerifier || !pkceData) {
+        console.error('PKCE data missing for token exchange');
+        throw new Error('Invalid OAuth session. Please reconnect.');
     }
+
+    const { accountId, clientId, clientSecret, redirectUri } = pkceData;
+
+    try {
+        // NetSuite token endpoint - PKCE flow
+        const tokenUrl = `https://${accountId}.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token`;
+
+        const params = {
+            grant_type: 'authorization_code',
+            code: code,
+            redirect_uri: redirectUri || 'https://ai-connector-server.onrender.com/api/auth/callback',
+            client_id: clientId,
+            code_verifier: pkceVerifier
+        };
+
+        if (clientSecret) {
+            params.client_secret = clientSecret;
+        }
+
+        console.log('Exchanging code for tokens at:', tokenUrl);
+        console.log('Using client_id:', clientId, 'accountId:', accountId);
+
+        const response = await axios.post(tokenUrl, new URLSearchParams(params), {
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            }
+        });
+
+        console.log('Token exchange successful');
+
+        return {
+            access_token: response.data.access_token,
+            refresh_token: response.data.refresh_token,
+            expires_in: response.data.expires_in,
+            token_type: response.data.token_type,
+            accountId: accountId
+        };
+    } catch (error) {
+        console.error('Token exchange error details:', error.response?.data || error.message);
+        throw new Error(`Failed to exchange authorization code for tokens: ${error.response?.status || error.message}`);
+    }
+}
+
 
     // Refresh access token
     async refreshAccessToken(refreshToken, config) {

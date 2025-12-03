@@ -1,11 +1,14 @@
 import express from 'express';
 import netsuiteAuth from '../services/netsuiteAuth.js';
 import mcpService from '../services/mcpService.js';
+import crypto from 'crypto';
 
 const router = express.Router();
 
 // Initiate OAuth flow
-import crypto from 'crypto';
+// Simple in-memory store for PKCE/state — could be replaced with Redis for production
+const oauthSessions = new Map();
+
 
 router.post('/connect', (req, res) => {
   try {
@@ -15,34 +18,35 @@ router.post('/connect', (req, res) => {
     }
 
     // 1️⃣ Generate PKCE
-    const pkce = netsuiteAuth.generatePKCE();
+    const pkceData = netsuiteAuth.generatePKCE();
 
-    // 2️⃣ Generate random state
-    const state = crypto.randomBytes(16).toString('hex');
+    // 2️⃣ Generate a random sessionKey for temporary storage
+    const sessionKey = crypto.randomBytes(12).toString('hex');
 
-    // 3️⃣ Store PKCE + state in session
-    req.session.pkce = {
-      verifier: pkce.code_verifier,
-      code_challenge: pkce.code_challenge,
-      state,
+    // 3️⃣ Store PKCE and client info in temporary store
+    oauthSessions.set(sessionKey, {
+      pkce: pkceData.code_verifier,
       accountId,
       clientId,
-      scope: scope || 'mcp',
-      timestamp: Date.now()
-    };
+      scope: scope || 'mcp'
+    });
 
-    // 4️⃣ Build NetSuite auth URL
+    // 4️⃣ Encode sessionKey in state (Base64)
+    const state = Buffer.from(JSON.stringify({ sessionKey })).toString('base64');
+
+    // 5️⃣ Build auth URL
     const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
     const authUrl = netsuiteAuth.getAuthorizationUrl(null, {
       accountId,
       clientId,
       scope: scope || 'mcp',
       redirectUri,
-      codeChallenge: pkce.code_challenge,
+      codeChallenge: pkceData.code_challenge,
       state
-    }, req.session);
+    });
 
     res.json({ authUrl });
+
   } catch (error) {
     console.error('Auth initiation error:', error);
     res.status(500).json({ error: 'Failed to initiate OAuth flow' });
@@ -52,60 +56,53 @@ router.post('/connect', (req, res) => {
 
 
 
-// OAuth callback
-// OAuth callback
+
 router.get('/callback', async (req, res) => {
   try {
     const { code, state, error } = req.query;
 
-    // 1️⃣ Handle OAuth error from NetSuite
     if (error) {
       console.error('OAuth error from NetSuite:', error);
-      return res.send(`
-        <html><body>
-          <script>
-            window.opener.postMessage({ type: 'oauth_error', error: '${error}' }, '*');
-            window.close();
-          </script>
-          <p>Authorization failed. You can close this window.</p>
-        </body></html>
-      `);
+      return res.send(`<html><body><script>
+        window.opener.postMessage({ type: 'oauth_error', error: '${error}' }, '*');
+        window.close();
+      </script><p>Authorization failed.</p></body></html>`);
     }
 
-    // 2️⃣ Validate code and state
     if (!code || !state) {
-      return res.send(`
-        <html><body>
-          <script>
-            window.opener.postMessage({ type: 'oauth_error', error: 'missing_code_or_state' }, '*');
-            window.close();
-          </script>
-          <p>Authorization failed. You can close this window.</p>
-        </body></html>
-      `);
+      return res.send(`<html><body><script>
+        window.opener.postMessage({ type: 'oauth_error', error: 'missing_code_or_state' }, '*');
+        window.close();
+      </script><p>Authorization failed.</p></body></html>`);
     }
 
-    // 3️⃣ Verify state matches session ID
-    if (!req.session.pkce || state !== req.session.pkce.state) {
-      throw new Error("Invalid OAuth state — session mismatch");
+    // 1️⃣ Decode state to get sessionKey
+    let sessionKey;
+    try {
+      const stateObj = JSON.parse(Buffer.from(state, 'base64').toString('utf8'));
+      sessionKey = stateObj.sessionKey;
+    } catch (err) {
+      throw new Error('Invalid OAuth state');
     }
 
+    // 2️⃣ Retrieve PKCE and client info from temporary store
+    const pkceData = oauthSessions.get(sessionKey);
+    if (!pkceData) throw new Error('Invalid OAuth state — session mismatch');
 
-    // 4️⃣ Get PKCE verifier from session
-    const codeVerifier = req.session.pkce?.verifier;
-    if (!codeVerifier) throw new Error("PKCE verifier missing in session");
+    // 3️⃣ Exchange code for tokens using PKCE
+    const tokens = await netsuiteAuth.exchangeCodeForTokens(code, pkceData.pkce, pkceData);
 
-    // 5️⃣ Exchange code for tokens
-    const tokens = await netsuiteAuth.exchangeCodeForTokens(code, req.session);
+    // 4️⃣ Remove from temporary store
+    oauthSessions.delete(sessionKey);
 
-    // 6️⃣ Store tokens in session
+    // 5️⃣ Store tokens in session
     req.session.netsuiteTokens = {
       ...tokens,
-      expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
+      expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString()
     };
     req.session.isAuthenticated = true;
 
-    // 7️⃣ Optional: refresh callback and MCP initialization
+    // 6️⃣ Optional: MCP init + refresh callback
     const refreshTokenCallback = async () => {
       const newTokens = await netsuiteAuth.refreshAccessToken(tokens.refresh_token, {
         accountId: tokens.accountId,
@@ -126,28 +123,18 @@ router.get('/callback', async (req, res) => {
       expiresAt: req.session.netsuiteTokens.expiresAt
     }, refreshTokenCallback);
 
-    // 8️⃣ Notify frontend and close popup
-    res.send(`
-      <html><body>
-        <script>
-          window.opener.postMessage({ type: 'oauth_success' }, '*');
-          window.close();
-        </script>
-        <p>Authorization successful! This window should close automatically.</p>
-      </body></html>
-    `);
+    // 7️⃣ Notify frontend
+    res.send(`<html><body><script>
+      window.opener.postMessage({ type: 'oauth_success' }, '*');
+      window.close();
+    </script><p>Authorization successful!</p></body></html>`);
 
   } catch (error) {
     console.error('OAuth callback error:', error);
-    res.send(`
-      <html><body>
-        <script>
-          window.opener.postMessage({ type: 'oauth_error', error: 'auth_failed' }, '*');
-          window.close();
-        </script>
-        <p>Authorization failed. You can close this window.</p>
-      </body></html>
-    `);
+    res.send(`<html><body><script>
+      window.opener.postMessage({ type: 'oauth_error', error: 'auth_failed' }, '*');
+      window.close();
+    </script><p>Authorization failed.</p></body></html>`);
   }
 });
 
