@@ -14,23 +14,28 @@ router.post('/connect', (req, res) => {
   try {
     const { accountId, clientId, scope } = req.body;
     if (!accountId || !clientId) {
+      console.warn('Missing accountId or clientId in /connect');
       return res.status(400).json({ error: 'Account ID and Client ID are required' });
     }
 
     // 1️⃣ Generate PKCE verifier & challenge
     const pkceData = netsuiteAuth.generatePKCE(); // { code_verifier, code_challenge }
+    console.log('[CONNECT] Generated PKCE:', pkceData);
 
     // 2️⃣ Generate a random sessionKey for temporary storage
     const sessionKey = crypto.randomBytes(12).toString('hex');
+    console.log('[CONNECT] Generated temporary sessionKey:', sessionKey);
 
     // 3️⃣ Store PKCE and client info in temporary store
+    const redirectUri = `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`;
     oauthSessions.set(sessionKey, {
       pkce: pkceData.code_verifier,
       accountId,
       clientId,
       scope: scope || 'mcp',
-      redirectUri: `${process.env.API_URL || 'https://ai-connector-server.onrender.com'}/api/auth/callback`
+      redirectUri
     });
+    console.log('[CONNECT] Stored PKCE & client info in temporary store');
 
     // 4️⃣ Encode sessionKey in state (Base64 JSON)
     const state = Buffer.from(JSON.stringify({ sessionKey })).toString('base64');
@@ -40,18 +45,19 @@ router.post('/connect', (req, res) => {
       new URLSearchParams({
         response_type: 'code',
         client_id: clientId,
-        redirect_uri: oauthSessions.get(sessionKey).redirectUri,
+        redirect_uri: redirectUri,
         scope: scope || 'mcp',
         state,
         code_challenge: pkceData.code_challenge,
         code_challenge_method: 'S256'
       }).toString();
 
-    console.log('Generated auth URL with PKCE challenge stored in temporary store');
+    console.log('[CONNECT] Generated auth URL:', authUrl);
+
     res.json({ authUrl });
 
   } catch (error) {
-    console.error('Auth initiation error:', error);
+    console.error('[CONNECT] Auth initiation error:', error);
     res.status(500).json({ error: 'Failed to initiate OAuth flow' });
   }
 });
@@ -66,18 +72,13 @@ router.get('/callback', async (req, res) => {
     const { code, state, error } = req.query;
 
     if (error) {
-      console.error('OAuth error from NetSuite:', error);
-      return res.send(`<html><body><script>
-        window.opener.postMessage({ type: 'oauth_error', error: '${error}' }, '*');
-        window.close();
-      </script><p>Authorization failed.</p></body></html>`);
+      console.error('[CALLBACK] OAuth error from NetSuite:', error);
+      return res.send(`<p>Authorization failed. Error: ${error}</p>`);
     }
 
     if (!code || !state) {
-      return res.send(`<html><body><script>
-        window.opener.postMessage({ type: 'oauth_error', error: 'missing_code_or_state' }, '*');
-        window.close();
-      </script><p>Authorization failed.</p></body></html>`);
+      console.warn('[CALLBACK] Missing code or state in query:', req.query);
+      return res.send('<p>Authorization failed. Missing code or state.</p>');
     }
 
     // 1️⃣ Decode state to get sessionKey
@@ -85,19 +86,24 @@ router.get('/callback', async (req, res) => {
     try {
       const stateObj = JSON.parse(Buffer.from(state, 'base64').toString('utf8'));
       sessionKey = stateObj.sessionKey;
+      console.log('[CALLBACK] Decoded state, sessionKey:', sessionKey);
     } catch (err) {
-      throw new Error('Invalid OAuth state');
+      throw new Error('Invalid OAuth state — cannot parse state');
     }
 
     // 2️⃣ Retrieve PKCE and client info from temporary store
     const pkceData = oauthSessions.get(sessionKey);
     if (!pkceData) throw new Error('Invalid OAuth state — session mismatch');
+    console.log('[CALLBACK] Retrieved PKCE and client info from temporary store');
 
     // 3️⃣ Exchange code for tokens using PKCE
+    console.log('[CALLBACK] Exchanging code for tokens...');
     const tokens = await netsuiteAuth.exchangeCodeForTokens(code, pkceData.pkce, pkceData);
+    console.log('[CALLBACK] Received tokens:', { ...tokens, access_token: '[REDACTED]', refresh_token: '[REDACTED]' });
 
     // 4️⃣ Remove from temporary store
     oauthSessions.delete(sessionKey);
+    console.log('[CALLBACK] Removed temporary sessionKey from store');
 
     // 5️⃣ Store tokens in session
     req.session.netsuiteTokens = {
@@ -105,9 +111,11 @@ router.get('/callback', async (req, res) => {
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString()
     };
     req.session.isAuthenticated = true;
+    console.log('[CALLBACK] Stored tokens in session, session ID:', req.session.id);
 
     // 6️⃣ Optional: MCP init + refresh callback
     const refreshTokenCallback = async () => {
+      console.log('[CALLBACK] Refreshing access token...');
       const newTokens = await netsuiteAuth.refreshAccessToken(tokens.refresh_token, {
         accountId: tokens.accountId,
         clientId: tokens.clientId
@@ -117,15 +125,18 @@ router.get('/callback', async (req, res) => {
         ...newTokens,
         expiresAt: new Date(Date.now() + newTokens.expires_in * 1000).toISOString()
       };
+      console.log('[CALLBACK] Tokens refreshed:', { ...newTokens, access_token: '[REDACTED]', refresh_token: '[REDACTED]' });
       return req.session.netsuiteTokens;
     };
 
+    console.log('[CALLBACK] Initializing MCP connection...');
     await mcpService.initializeMCPConnection(req.session.id, {
       accountId: tokens.accountId,
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       expiresAt: req.session.netsuiteTokens.expiresAt
     }, refreshTokenCallback);
+    console.log('[CALLBACK] MCP connection initialized');
 
     // 7️⃣ Notify frontend
     res.send(`<html><body><script>
@@ -134,7 +145,7 @@ router.get('/callback', async (req, res) => {
     </script><p>Authorization successful!</p></body></html>`);
 
   } catch (error) {
-    console.error('OAuth callback error:', error);
+    console.error('[CALLBACK] OAuth callback error:', error);
     res.send(`<html><body><script>
       window.opener.postMessage({ type: 'oauth_error', error: 'auth_failed' }, '*');
       window.close();
